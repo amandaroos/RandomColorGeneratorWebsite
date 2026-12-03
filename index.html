@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChromaTap — Interactive Color Generator</title>
+    <!-- Load Tailwind CSS for responsive styling and utility classes -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter & JetBrains Mono fonts for clean UI and tabular color values -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body id="app-body" class="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 select-none cursor-pointer transition-colors duration-700 ease-out overflow-hidden bg-slate-900 text-white">
+
+    <!-- Subtle top instruction pill -->
+    <header id="top-hint" class="fixed top-6 sm:top-8 left-1/2 -translate-x-1/2 pointer-events-none transition-opacity duration-500 z-10">
+        <div id="hint-pill" class="px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium tracking-wide backdrop-blur-md border transition-all duration-700 bg-white/10 border-white/20 text-white/90 shadow-sm">
+            Click anywhere or press Spacebar
+        </div>
+    </header>
+
+    <!-- Main Glassmorphic Color Card -->
+    <!-- Clicking inside the card stops propagation so users can select text or click copy without accidentally changing the color -->
+    <main id="color-card" class="relative z-20 w-full max-w-sm sm:max-w-md rounded-3xl p-6 sm:p-8 backdrop-blur-xl border shadow-2xl transition-all duration-700 cursor-default bg-white/15 border-white/25">
+        
+        <!-- Color Swatch Preview Dot & Title -->
+        <div class="flex items-center justify-between mb-6">
+            <div class="flex items-center space-x-2.5">
+                <span id="swatch-dot" class="w-4 h-4 rounded-full border border-current/30 shadow-inner transition-colors duration-700"></span>
+                <span class="text-xs font-semibold uppercase tracking-widest opacity-75">Current Color</span>
+            </div>
+            <span id="contrast-badge" class="text-[11px] font-medium px-2.5 py-0.5 rounded-full border border-current/20 opacity-80">
+                Dark BG
+            </span>
+        </div>
+
+        <!-- Primary Hex Display -->
+        <div class="text-center my-4 sm:my-6">
+            <h1 id="hex-display" class="font-mono text-4xl sm:text-5xl font-bold tracking-tight select-all transition-colors duration-700">
+                #0F172A
+            </h1>
+            <p id="rgb-display" class="font-mono text-sm sm:text-base mt-2 opacity-80 select-all transition-colors duration-700">
+                rgb(15, 23, 42)
+            </p>
+        </div>
+
+        <!-- Action Buttons Row -->
+        <div class="mt-8 flex flex-col sm:flex-row gap-3">
+            <!-- Copy Hex Button -->
+            <button id="copy-btn" type="button" aria-label="Copy Hex Code" class="flex-1 flex items-center justify-center gap-2 py-3.5 px-5 rounded-2xl font-semibold text-sm transition-all duration-200 active:scale-95 shadow-md border border-current/20 bg-white/20 hover:bg-white/30 focus:outline-none focus:ring-2 focus:ring-current/50">
+                <!-- Copy Icon SVG -->
+                <svg id="copy-icon" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <!-- Checkmark Icon SVG (Hidden by default) -->
+                <svg id="check-icon" class="w-4 h-4 hidden text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                    <polyline points="20 6 9 17 4 12"></polyline>
+                </svg>
+                <span id="copy-text">Copy Hex</span>
+            </button>
+
+            <!-- Explicit New Color Button (Helpful for mobile/accessibility) -->
+            <button id="new-color-btn" type="button" aria-label="Generate New Color" class="py-3.5 px-5 rounded-2xl font-semibold text-sm transition-all duration-200 active:scale-95 border border-current/15 bg-black/5 hover:bg-black/10 flex items-center justify-center gap-2 focus:outline-none focus:ring-2 focus:ring-current/50">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                </svg>
+                <span>Shuffle</span>
+            </button>
+        </div>
+
+        <!-- Toast Feedback Banner inside card -->
+        <div id="toast-feedback" role="status" aria-live="polite" class="mt-4 text-center text-xs font-medium opacity-0 transition-opacity duration-300 h-4">
+            Copied to clipboard!
+        </div>
+    </main>
+
+    <!-- Hidden textarea fallback for reliable clipboard copy in all environments -->
+    <textarea id="clipboard-helper" class="sr-only" aria-hidden="true" tabindex="-1"></textarea>
+
+    <script>
+        /**
+         * ChromaTap Application Logic
+         * Handles random color generation, WCAG relative luminance contrast detection,
+         * smooth UI updates, and cross-browser clipboard copying.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            // DOM Elements
+            const appBody = document.getElementById('app-body');
+            const colorCard = document.getElementById('color-card');
+            const hintPill = document.getElementById('hint-pill');
+            const swatchDot = document.getElementById('swatch-dot');
+            const contrastBadge = document.getElementById('contrast-badge');
+            const hexDisplay = document.getElementById('hex-display');
+            const rgbDisplay = document.getElementById('rgb-display');
+            const copyBtn = document.getElementById('copy-btn');
+            const copyText = document.getElementById('copy-text');
+            const copyIcon = document.getElementById('copy-icon');
+            const checkIcon = document.getElementById('check-icon');
+            const newColorBtn = document.getElementById('new-color-btn');
+            const toastFeedback = document.getElementById('toast-feedback');
+            const clipboardHelper = document.getElementById('clipboard-helper');
+
+            // Application State
+            let currentHex = '#0F172A';
+            let copyTimeout = null;
+
+            /**
+             * Generates a random RGB color object { r, g, b }
+             */
+            function generateRandomRGB() {
+                const r = Math.floor(Math.random() * 256);
+                const g = Math.floor(Math.random() * 256);
+                const b = Math.floor(Math.random() * 256);
+                return { r, g, b };
+            }
+
+            /**
+             * Converts RGB values (0-255) to an uppercase 6-digit Hex string (#RRGGBB)
+             */
+            function rgbToHex(r, g, b) {
+                const toHex = (c) => {
+                    const hex = c.toString(16).toUpperCase();
+                    return hex.length === 1 ? '0' + hex : hex;
+                };
+                return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+            }
+
+            /**
+             * Calculates WCAG 2.0 relative luminance to determine if background is light or dark.
+             * Returns true if background is light (needs dark text), false if dark (needs light text).
+             */
+            function isLightBackground(r, g, b) {
+                // Normalize RGB values to [0, 1] and apply sRGB gamma correction
+                const [rs, gs, bs] = [r, g, b].map((val) => {
+                    const s = val / 255;
+                    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                });
+
+                // Calculate relative luminance
+                const luminance = 0.2126 * rs + 0.7152 * gs + 0.0722 * bs;
+
+                // Threshold ~0.179 gives optimal contrast ratio according to WCAG guidelines
+                return luminance > 0.179;
+            }
+
+            /**
+             * Updates the UI theme, background color, and color values
+             */
+            function applyColor(r, g, b) {
+                const hex = rgbToHex(r, g, b);
+                const rgbString = `rgb(${r}, ${g}, ${b})`;
+                const isLight = isLightBackground(r, g, b);
+
+                currentHex = hex;
+
+                // Update background color smoothly
+                appBody.style.backgroundColor = hex;
+                swatchDot.style.backgroundColor = hex;
+
+                // Update text displays
+                hexDisplay.textContent = hex;
+                rgbDisplay.textContent = rgbString;
+
+                // Adapt text & glassmorphism contrast automatically
+                if (isLight) {
+                    // Light Background -> Use Slate-900 dark text and darker frosted glass
+                    appBody.classList.remove('text-white');
+                    appBody.classList.add('text-slate-900');
+
+                    colorCard.classList.remove('bg-white/15', 'border-white/25');
+                    colorCard.classList.add('bg-white/45', 'border-slate-900/15');
+
+                    hintPill.classList.remove('bg-white/10', 'border-white/20', 'text-white/90');
+                    hintPill.classList.add('bg-white/50', 'border-slate-900/15', 'text-slate-900/90');
+
+                    copyBtn.classList.remove('bg-white/20', 'hover:bg-white/30');
+                    copyBtn.classList.add('bg-slate-900/10', 'hover:bg-slate-900/15');
+
+                    checkIcon.classList.remove('text-emerald-400');
+                    checkIcon.classList.add('text-emerald-700');
+
+                    contrastBadge.textContent = 'Light BG';
+                } else {
+                    // Dark Background -> Use White text and lighter frosted glass
+                    appBody.classList.remove('text-slate-900');
+                    appBody.classList.add('text-white');
+
+                    colorCard.classList.remove('bg-white/45', 'border-slate-900/15');
+                    colorCard.classList.add('bg-white/15', 'border-white/25');
+
+                    hintPill.classList.remove('bg-white/50', 'border-slate-900/15', 'text-slate-900/90');
+                    hintPill.classList.add('bg-white/10', 'border-white/20', 'text-white/90');
+
+                    copyBtn.classList.remove('bg-slate-900/10', 'hover:bg-slate-900/15');
+                    copyBtn.classList.add('bg-white/20', 'hover:bg-white/30');
+
+                    checkIcon.classList.remove('text-emerald-700');
+                    checkIcon.classList.add('text-emerald-400');
+
+                    contrastBadge.textContent = 'Dark BG';
+                }
+            }
+
+            /**
+             * Triggers a new random color
+             */
+            function triggerNewColor() {
+                const { r, g, b } = generateRandomRGB();
+                applyColor(r, g, b);
+            }
+
+            /**
+             * Copies the current Hex code to the clipboard with visual feedback
+             */
+            function copyHexToClipboard() {
+                try {
+                    // Use hidden textarea + execCommand for maximum compatibility (including iframes/local files)
+                    clipboardHelper.value = currentHex;
+                    clipboardHelper.select();
+                    clipboardHelper.setSelectionRange(0, 99999);
+                    const successful = document.execCommand('copy');
+
+                    // Fallback to async Clipboard API if available and execCommand didn't report success
+                    if (!successful && navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(currentHex).catch(() => {});
+                    }
+
+                    showCopyFeedback();
+                } catch (err) {
+                    console.error('Failed to copy color code:', err);
+                }
+            }
+
+            /**
+             * Displays temporary visual confirmation when Hex code is copied
+             */
+            function showCopyFeedback() {
+                if (copyTimeout) clearTimeout(copyTimeout);
+
+                copyText.textContent = 'Copied!';
+                copyIcon.classList.add('hidden');
+                checkIcon.classList.remove('hidden');
+                toastFeedback.textContent = `${currentHex} copied to clipboard`;
+                toastFeedback.classList.remove('opacity-0');
+                toastFeedback.classList.add('opacity-90');
+
+                copyTimeout = setTimeout(() => {
+                    copyText.textContent = 'Copy Hex';
+                    checkIcon.classList.add('hidden');
+                    copyIcon.classList.remove('hidden');
+                    toastFeedback.classList.remove('opacity-90');
+                    toastFeedback.classList.add('opacity-0');
+                }, 1800);
+            }
+
+            // Event Listeners
+
+            // 1. Clicking anywhere on the background changes the color
+            appBody.addEventListener('click', (e) => {
+                // Ignore clicks inside the glassmorphic card so users can interact with buttons or select text
+                if (colorCard.contains(e.target)) {
+                    return;
+                }
+                triggerNewColor();
+            });
+
+            // 2. Shuffle button inside the card triggers a new color
+            newColorBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                triggerNewColor();
+            });
+
+            // 3. Copy button copies the current Hex value
+            copyBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                copyHexToClipboard();
+            });
+
+            // 4. Keyboard support: Spacebar generates a new color
+            document.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && document.activeElement !== copyBtn && document.activeElement !== newColorBtn) {
+                    e.preventDefault();
+                    triggerNewColor();
+                }
+            });
+
+            // Initialize with a fresh random color on page load
+            triggerNewColor();
+        });
+    </script>
+</body>
+</html>
